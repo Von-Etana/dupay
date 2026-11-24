@@ -125,12 +125,16 @@ class ForeignAccountRequestController extends Controller
             ? ($verification->nin ?: $requestData->bvn ?: $verification->bvn ?: null)
             : ($verification->bvn ?: $requestData->bvn ?: null);
         if (!$identityNumber) return $this->errorRedirect('The selected identity number is missing from the wallet verification record.');
+        $countryValue = trim((string) ($requestData->country ?: 'NG'));
+        $countryCodes = ['NIGERIA' => 'NG', 'UNITED STATES' => 'US', 'UNITED STATES OF AMERICA' => 'US', 'UNITED KINGDOM' => 'GB', 'GHANA' => 'GH', 'CANADA' => 'CA', 'KENYA' => 'KE', 'SOUTH AFRICA' => 'ZA'];
+        $country = $countryCodes[strtoupper($countryValue)] ?? strtoupper($countryValue);
+        if (!preg_match('/^[A-Z]{2}$/', $country)) return $this->errorRedirect('Enter a valid two-letter country code, such as NG for Nigeria.');
         try {
             $response = \Illuminate\Support\Facades\Http::withToken(config('services.graph.api_key'))
                 ->timeout(30)->patch('https://api.useoval.com/person/'.rawurlencode($personId).'/kyc', [
                     'id_type' => $type,
                     'id_number' => (string) $identityNumber,
-                    'id_country' => strtoupper($requestData->country ?: 'NG'),
+                    'id_country' => $country,
                     'id_upload' => asset('storage/'.$document),
                 ]);
             if (!$response->successful() || $response->json('status') !== 'success') {
