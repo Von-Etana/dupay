@@ -130,19 +130,30 @@ class ForeignAccountRequestController extends Controller
         $country = $countryCodes[strtoupper($countryValue)] ?? strtoupper($countryValue);
         if (!preg_match('/^[A-Z]{2}$/', $country)) return $this->errorRedirect('Enter a valid two-letter country code, such as NG for Nigeria.');
         try {
-            $response = \Illuminate\Support\Facades\Http::withToken(config('services.graph.api_key'))
-                ->timeout(30)->patch('https://api.useoval.com/person/'.rawurlencode($personId).'/kyc', [
+            $payload = [
                     'id_type' => $type,
                     'id_number' => (string) $identityNumber,
                     'id_country' => $country,
                     'id_upload' => asset('storage/'.$document),
-                ]);
-            if (!$response->successful() || $response->json('status') !== 'success') {
-                $providerMessage = $response->json('message') ?: $response->json('error.message');
-                \Log::warning('Graph KYC resubmission failed', ['request_id' => $id, 'http_status' => $response->status(), 'provider_message' => $providerMessage, 'response' => $response->json()]);
+                ];
+            $response = \Illuminate\Support\Facades\Http::withToken(config('services.graph.api_key'))
+                ->acceptJson()->asJson()->timeout(30)
+                ->patch('https://api.useoval.com/person/'.rawurlencode($personId).'/kyc', $payload);
+            $body = $response->json();
+            \Log::info('Graph KYC resubmission response', [
+                'request_id' => $id,
+                'person_id' => $personId,
+                'http_status' => $response->status(),
+                'provider_status' => $body['status'] ?? null,
+                'provider_message' => $body['message'] ?? null,
+                'provider_person_id' => data_get($body, 'data.id'),
+            ]);
+            if (!$response->successful() || ($body['status'] ?? null) !== 'success' || !data_get($body, 'data.id')) {
+                $providerMessage = $body['message'] ?? data_get($body, 'error.message');
+                \Log::warning('Graph KYC resubmission failed', ['request_id' => $id, 'http_status' => $response->status(), 'provider_message' => $providerMessage, 'response' => $body]);
                 return $this->errorRedirect('Graph did not accept the KYC update'.($providerMessage ? ': '.$providerMessage : '. Check the document and identity details.'));
             }
-            return redirect()->back()->with('message', 'KYC update submitted to Graph successfully.');
+            return redirect()->back()->with('message', 'Graph accepted the KYC upgrade request. Provider reference: '.data_get($body, 'data.id'));
         } catch (\Throwable $e) {
             \Log::error('Graph KYC resubmission error', ['request_id' => $id, 'error' => $e->getMessage()]);
             return $this->errorRedirect('Graph KYC update could not be completed. Please retry.');
