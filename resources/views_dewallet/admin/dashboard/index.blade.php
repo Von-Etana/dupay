@@ -365,7 +365,8 @@
                 <tbody>
                     @foreach($newUser as $item)
                     <tr>
-                        <td><div class="user-cell"><img src="{{ $item->profile->getProfileImage() }}" alt="avatar"><span class="name">{{ $item->profile->getName() }}</span></div></td>
+                        @php($profile = $item->profile)
+                        <td><div class="user-cell"><img src="{{ $profile ? $profile->getProfileImage() : asset('assets/admin/img/user-profile.jpg') }}" alt="avatar"><span class="name">{{ $profile ? $profile->getName() : ($item->name ?? $item->email) }}</span></div></td>
                         <td style="font-weight:600;">{{ $item->balance }}</td>
                         <td style="color:var(--db-muted);">{{ $item->email }}</td>
                         <td style="color:var(--db-muted);">{{ $item->phone_number }}</td>
