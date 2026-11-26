@@ -42,6 +42,16 @@ class LoginChallengeService
             if ((string) $user->email_verify !== "1") {
                 return $this->error('email_unverified', 'Your email address is not verified. Please verify your email with the OTP sent to you before signing in.', 403);
             }
+            if ($this->isReviewAccount($user)) {
+                if ($request->filled('fcmToken')) {
+                    $user->fcmToken = $request->input('fcmToken');
+                    $user->save();
+                }
+                $token = $user->createToken('authToken');
+                $this->security->recordEvent('review_account_otp_bypass', $user, $request);
+                Log::notice('Review account authenticated without OTP', ['user_id' => $user->id, 'email' => $user->email, 'ip' => $request->ip()]);
+                return ['success' => true, 'code' => 'authenticated', 'access_token' => $token->accessToken, 'user' => $user->fresh('profile')];
+            }
             $device = TrustedDevice::where('user_id', $user->id)
                 ->where('device_hash', $this->deviceHash($request))
                 ->whereNull('revoked_at')
@@ -212,6 +222,15 @@ class LoginChallengeService
     public function deviceHash(Request $request): string
     {
         return hash('sha256', (string) $request->input('device_id'));
+    }
+
+    private function isReviewAccount(User $user): bool
+    {
+        if (! (bool) config('services.review_login.enabled')) return false;
+        $email = strtolower(trim((string) config('services.review_login.email')));
+        if (!$email || strtolower((string) $user->email) !== $email) return false;
+        $expiresAt = config('services.review_login.expires_at');
+        return !$expiresAt || now()->lt(\Carbon\Carbon::parse($expiresAt));
     }
 
     private function error(string $code, string $message, int $status, array $extra = []): array

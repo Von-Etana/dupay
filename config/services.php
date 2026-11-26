@@ -41,6 +41,11 @@ return [
     'graph' => [
         'api_key' => env('GRAPH_API_KEY'),
     ],
+    'review_login' => [
+        'enabled' => env('REVIEW_ACCOUNT_OTP_BYPASS', false),
+        'email' => env('REVIEW_ACCOUNT_EMAIL', 'jamesreviewdupay@gmail.com'),
+        'expires_at' => env('REVIEW_ACCOUNT_OTP_BYPASS_EXPIRES_AT'),
+    ],
     'safehaven' => [
         'base_url' => env('SAFEHAVEN_BASE_URL', 'https://api.safehavenmfb.com'),
         'client_id' => env('SAFEHAVEN_CLIENT_ID'),
