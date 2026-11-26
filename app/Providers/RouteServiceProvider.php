@@ -55,6 +55,16 @@ class RouteServiceProvider extends ServiceProvider
                 Limit::perMinute(5)->by('identity:' . hash('sha256', $identity)),
             ];
         });
+        RateLimiter::for('registration', function (Request $request) {
+            $email = strtolower(trim((string) $request->input('email', 'unknown')));
+            $device = trim((string) $request->input('device_id', 'unknown'));
+
+            return [
+                Limit::perHour(3)->by('ip:' . $request->ip()),
+                Limit::perHour(3)->by('email:' . hash('sha256', $email)),
+                Limit::perHour(3)->by('device:' . hash('sha256', $device)),
+            ];
+        });
         RateLimiter::for('otp', function (Request $request) {
             $identity = strtolower(trim((string) $request->input('email', $request->input('phone_number', 'unknown'))));
             return [

@@ -65,7 +65,9 @@ class UserSecurityService
 
             $payload = [
                 'user_id' => $user ? $user->getKey() : null,
-                'event' => $event,
+                // The security_events schema requires event_type. Keeping the
+                // canonical name here ensures every audit event is persisted.
+                'event_type' => $event,
                 'ip_address' => $request->ip(),
                 'user_agent' => mb_substr((string) $request->userAgent(), 0, 2048),
             ];

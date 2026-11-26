@@ -40,7 +40,7 @@ Route::post('/login', [AuthController::class, 'login'])->name("userLogin")->midd
 Route::post('/login/otp/send', [LoginChallengeController::class, 'send'])->name('loginOtpSend')->middleware('throttle:otp');
 Route::post('/login/otp/resend', [LoginChallengeController::class, 'send'])->name('loginOtpResend')->middleware('throttle:otp');
 Route::post('/login/otp/verify', [LoginChallengeController::class, 'verify'])->name('loginOtpVerify')->middleware('throttle:otp');
-Route::post('/register', [AuthController::class, 'register'])->name("userRegister")->middleware('throttle:auth');
+Route::post('/register', [AuthController::class, 'register'])->name("userRegister")->middleware('throttle:registration');
 Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name("userResetPassword")->middleware('throttle:otp');
 Route::post('/send-email-otp', [AuthController::class, 'sendEmailOtp'])->name("sendEmailOtp")->middleware('throttle:otp');
 Route::post('verify-email-otp',[AuthController::class, 'verifyEmailOTP'])->name('verifyEmailOTP')->middleware('throttle:otp');
