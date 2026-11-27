@@ -14,6 +14,12 @@ class VirtualUsdCardController extends Controller
 {
     use MailTrait;
 
+    public function __construct()
+    {
+        $this->middleware('can:fund_virtual_cards', ['only' => ['fund']]);
+        $this->middleware('can:withdraw_virtual_cards', ['only' => ['withdraw']]);
+    }
+
     public function index()
     {
         $data["page_title"] = "Virtual Card";

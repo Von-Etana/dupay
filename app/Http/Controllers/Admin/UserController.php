@@ -41,6 +41,7 @@ class UserController extends Controller
         $this->middleware('can:activate_user',   ['only' => ['activateDeactivateUser']]);
         $this->middleware('can:verify_user',   ['only' => ['verifyUser']]);
         $this->middleware('can:edit_user_wallet',   ['only' => ['updateUserWallet', 'topUpBalance']]);
+        $this->middleware('can:manage_transaction_limits', ['only' => ['updateDailyTransactionLimit']]);
         $this->middleware('can:upgrade_user_level',   ['only' => ['updateUserLevel']]);
     }
 
