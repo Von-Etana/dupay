@@ -50,9 +50,11 @@ class RouteServiceProvider extends ServiceProvider
         });
         RateLimiter::for('auth', function (Request $request) {
             $identity = strtolower(trim((string) $request->input('email', $request->input('username', 'unknown'))));
+            $device = trim((string) $request->input('device_id', $request->header('X-Device-ID', 'unknown')));
             return [
                 Limit::perMinute(5)->by('ip:' . $request->ip()),
                 Limit::perMinute(5)->by('identity:' . hash('sha256', $identity)),
+                Limit::perMinute(5)->by('device:' . hash('sha256', $device)),
             ];
         });
         RateLimiter::for('registration', function (Request $request) {
@@ -67,9 +69,11 @@ class RouteServiceProvider extends ServiceProvider
         });
         RateLimiter::for('otp', function (Request $request) {
             $identity = strtolower(trim((string) $request->input('email', $request->input('phone_number', 'unknown'))));
+            $device = trim((string) $request->input('device_id', $request->header('X-Device-ID', 'unknown')));
             return [
                 Limit::perMinute(3)->by('ip:' . $request->ip()),
                 Limit::perMinute(3)->by('identity:' . hash('sha256', $identity)),
+                Limit::perMinute(3)->by('device:' . hash('sha256', $device)),
             ];
         });
         RateLimiter::for('money', function (Request $request) {
