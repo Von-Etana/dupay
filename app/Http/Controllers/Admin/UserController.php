@@ -41,6 +41,10 @@ class UserController extends Controller
         $this->middleware('can:activate_user',   ['only' => ['activateDeactivateUser']]);
         $this->middleware('can:verify_user',   ['only' => ['verifyUser']]);
         $this->middleware('can:edit_user_wallet',   ['only' => ['updateUserWallet', 'topUpBalance']]);
+        // Transaction-limit changes are a separate high-risk capability. Keep
+        // this check in the controller as well as the route so it cannot be
+        // bypassed by calling the action through another route.
+        $this->middleware('can:manage_transaction_limits', ['only' => ['updateDailyTransactionLimit']]);
         $this->middleware('can:upgrade_user_level',   ['only' => ['updateUserLevel']]);
     }
 
@@ -335,6 +339,25 @@ class UserController extends Controller
         $ac['user_type'] = "2";
         $ac["extra"] = json_encode(["id" => $id]);
         addSiteActitvity(auth()->guard('admin')->user(), $ac);
+
+        SecurityAlertService::record(
+            'admin_daily_limit_changed',
+            'critical',
+            'Daily transaction limit changed',
+            "An administrator {$action}d a user's daily transaction limit.",
+            auth('admin')->id(),
+            request()->ip(),
+            [
+                'user_id' => $user->id,
+                'username' => $username,
+                'old_limit' => (float) $oldLimit,
+                'new_limit' => (float) $newLimit,
+                'amount' => (float) $request->amount,
+                'action' => $action,
+                'reason' => $reason,
+                'request_id' => request()->attributes->get('request_id') ?? request()->header('X-Request-ID'),
+            ]
+        );
     
         return view('admin.user.edit', $data);
     }
@@ -548,7 +571,14 @@ class UserController extends Controller
                 "An admin {$action}ed a wallet for {$user->profile->username}.",
                 auth()->guard('admin')->id(),
                 request()->ip(),
-                ['user_id' => $user->id, 'wallet_id' => $request->wallet_id, 'amount' => (float) $request->amount, 'reference' => $trx]
+                [
+                    'user_id' => $user->id,
+                    'wallet_id' => $request->wallet_id,
+                    'amount' => (float) $request->amount,
+                    'reference' => $trx,
+                    'request_id' => request()->attributes->get('request_id') ?? request()->header('X-Request-ID'),
+                    'device_hash' => $request->filled('device_id') ? hash('sha256', (string) $request->input('device_id')) : null,
+                ]
             );
             SecurityAlertService::sendTransactionNotice([
                 'action' => $action,
@@ -1162,7 +1192,14 @@ class UserController extends Controller
                 "An admin " . ($isCredit ? 'credited' : 'debited') . " a {$currency} wallet.",
                 auth()->guard('admin')->id(),
                 request()->ip(),
-                ['user_id' => $user->id, 'currency' => $currency, 'amount' => (float) $amount, 'reference' => $trx]
+                [
+                    'user_id' => $user->id,
+                    'currency' => $currency,
+                    'amount' => (float) $amount,
+                    'reference' => $trx,
+                    'request_id' => request()->attributes->get('request_id') ?? request()->header('X-Request-ID'),
+                    'device_hash' => $request->filled('device_id') ? hash('sha256', (string) $request->input('device_id')) : null,
+                ]
             );
             SecurityAlertService::sendTransactionNotice([
                 'action' => $isCredit ? 'Credit' : 'Debit',

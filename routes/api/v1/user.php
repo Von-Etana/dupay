@@ -98,7 +98,9 @@ Route::group(['middleware'=>'verifyTelecomAPiUsers'], function(){
 
 
     Route::get('airtime/networks', [AirtimeController::class, 'getAirtimeNetwork'])->name("getAirtimeNetwork");
-    Route::post('buy/airtime', [AirtimeController::class, 'buyAirtime'])->name("buyAirtime")->middleware(['notBlocked', 'checkUserTransactionLimit', 'throttle:money']);
+    // Airtime debits the user's wallet; make retries idempotent so a double
+    // tap, network retry, or scripted replay cannot create multiple charges.
+    Route::post('buy/airtime', [AirtimeController::class, 'buyAirtime'])->name("buyAirtime")->middleware(['notBlocked', 'checkUserTransactionLimit', 'throttle:money', 'deduplicateMoney']);
 
     Route::get('cable-list', [CableController::class, 'getCableList'])->name("getCableList");
     Route::post('buy/cable', [CableController::class, 'buyCableSub'])->name("buyCable")->middleware(['notBlocked', 'checkUserTransactionLimit', 'throttle:money']);

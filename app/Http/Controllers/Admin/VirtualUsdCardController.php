@@ -9,10 +9,17 @@ use App\Models\User;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
 use App\TraitsFolder\MailTrait;
+use App\Services\SecurityAlertService;
 
 class VirtualUsdCardController extends Controller
 {
     use MailTrait;
+
+    public function __construct()
+    {
+        $this->middleware('can:fund_virtual_cards')->only('fund');
+        $this->middleware('can:withdraw_virtual_cards')->only('withdraw');
+    }
 
     public function index()
     {
@@ -209,6 +216,14 @@ class VirtualUsdCardController extends Controller
             if ($response['success']) {
                 $message = $response['response']['message'] ?? $response['message'] ?? 'Card funded successfully.';
 
+                SecurityAlertService::record(
+                    'admin_virtual_card_funded', 'high', 'Virtual card funded',
+                    'An administrator funded a virtual USD card.',
+                    auth('admin')->id(), request()->ip(),
+                    ['card_id' => $card->id, 'amount' => (float) $request->amount,
+                     'request_id' => request()->attributes->get('request_id') ?? request()->header('X-Request-ID')]
+                );
+
                 Session::flash('message', $message);
                 Session::flash('type', 'success');
                 Session::flash('title', 'Success');
@@ -247,6 +262,13 @@ class VirtualUsdCardController extends Controller
             $response = withdrawFromCard($card->card_id, $request->amount, env('STROWALLET_PUBLIC_KEY'));
 
             if (isset($response['success']) && $response['success']) {
+                SecurityAlertService::record(
+                    'admin_virtual_card_withdrawn', 'critical', 'Virtual card withdrawal',
+                    'An administrator withdrew funds from a virtual USD card.',
+                    auth('admin')->id(), request()->ip(),
+                    ['card_id' => $card->id, 'amount' => (float) $request->amount,
+                     'request_id' => request()->attributes->get('request_id') ?? request()->header('X-Request-ID')]
+                );
                 Session::flash('message', 'Withdrawal of $' . $request->amount . ' from Virtual Card successful.');
                 Session::flash('type', 'success');
                 Session::flash('title', 'Success');
