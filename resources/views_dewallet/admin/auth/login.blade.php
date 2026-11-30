@@ -40,6 +40,8 @@
 
 @section('body')
 
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+
 <body class="form">
 
     <!-- BEGIN LOADER -->
@@ -81,6 +83,12 @@
 
                     <form class="loginForm" method="POST" action="{{ route("adminAuth.Login") }}" id="loginForm">
                         @csrf
+                        <div class="cf-turnstile mb-3"
+                             data-sitekey="{{ config('services.turnstile.site_key') }}"
+                             data-action="admin_login"></div>
+                        @error('cf-turnstile-response')
+                            <div class="text-danger mb-3"><strong>{{ $message }}</strong></div>
+                        @enderror
                         <div class="row">
                             {!! getTextFormInput("text", "Email", "email", "", "Enter your email", "required") !!}
                             {!! getTextFormInput("password", "Password", "password", "", "Enter your password", "required") !!}
@@ -91,7 +99,7 @@
                         </div>
                     </form>
 
-                    <div class="auth-foot">{{ getSiteSettings('title') }} ¡¤ Secure admin access</div>
+                    <div class="auth-foot">{{ getSiteSettings('title') }} ï¿½ï¿½ Secure admin access</div>
                 </div>
             </div>
 
