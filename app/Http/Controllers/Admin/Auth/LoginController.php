@@ -93,13 +93,6 @@ class LoginController extends Controller
         return redirect()->route('admin.2fa.challenge');
     }
 
-    protected function validateLogin(Request $request)
-    {
-        $turnstile = app(\App\Services\TurnstileService::class)->verify($request->input('cf-turnstile-response'), 'admin_login', $request->ip());
-        if (!$turnstile['success']) throw \Illuminate\Validation\ValidationException::withMessages(['cf-turnstile-response' => $turnstile['message']]);
-        parent::validateLogin($request);
-    }
-
     protected function sendFailedLoginResponse(Request $request)
     {
         SecurityAlertService::record(
