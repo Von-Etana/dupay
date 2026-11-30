@@ -650,7 +650,7 @@ try {
 //             //     $response = $client->post('https://payscribe.ng/api/v1/payouts/transfer', [
 //             //         'headers' => [
 //             //               'Content-Type: application/json',
-//             //     'Authorization: Bearer ps_sk_live_0(SFA,L-2tXVgWRiN6ym4Y3GR)'
+//             //     'Authorization: Bearer ' . env('PAYSCRIBE_SECRET_KEY')
 //             //         ],
                     
 //             //         'json' => [ 
@@ -670,7 +670,7 @@ try {
             
 //             $client = new Client();
 //             $headers = [ 
-//                 'Authorization' => 'Bearer ps_sk_live_0(SFA,L-2tXVgWRiN6ym4Y3GR',
+//                 'Authorization' => 'Bearer ' . env('PAYSCRIBE_SECRET_KEY'),
 //             ];
             
 //             $body = [
@@ -731,7 +731,7 @@ try {
                 
                 try {
     $response = Http::withHeaders([
-        'Authorization' => 'Bearer ps_pk_live_edT5aesDw69TU8eu6EJmhlI6wFfd3A',
+        'Authorization' => 'Bearer ' . env('PAYSCRIBE_KEY_PUBLIC'),
         'Content-Type' => 'application/json',
     ])->post('https://api.payscribe.ng/api/v1/payouts/transfer', [
         

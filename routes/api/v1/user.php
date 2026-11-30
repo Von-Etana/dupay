@@ -153,7 +153,7 @@ Route::group(['middleware'=>'verifyTelecomAPiUsers'], function(){
      
      
       
-     Route::post('virtual-card/withdraw', [VirtualCardController::class, 'withdrawFromVirtualCard'])->name("withdrawFromVirtualCard")->middleware(['notBlocked', 'throttle:money']);
+     Route::post('virtual-card/withdraw', [VirtualCardController::class, 'withdrawFromVirtualCard'])->name("withdrawFromVirtualCard")->middleware(['notBlocked', 'throttle:money', 'deduplicateMoney']);
      Route::post('virtual-card/status-update', [VirtualCardController::class, 'virtualCardStatusUpdate'])->name("virtualCardStatusUpdate");
      Route::post('virtual-card/freeze-or-unfreeze', [VirtualCardController::class, 'freezeUnfreeze'])->name("freezeOrUnfreezeVirtualCard");
      
