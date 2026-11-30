@@ -55,6 +55,9 @@ class RegisterController extends Controller
 
     public function register(Request $request)
     {
+        $turnstile = app(\App\Services\TurnstileService::class)->verify($request->input('cf-turnstile-response'), 'signup', $request->ip());
+        if (!$turnstile['success']) return back()->withInput()->withErrors(['cf-turnstile-response' => $turnstile['message']]);
+
         if (getSiteSettings("user_reg") != "Yes") {
             if ($request->expectsJson()) {
                 return response()->json(['success' => false, 'message' => "Registration is currently deactivated. Please try later."], 403);

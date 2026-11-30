@@ -1,6 +1,7 @@
 @extends('layouts.app')
 
 @section('content')
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <div class="container">
     <div class="row justify-content-center">
         <div class="col-md-8">
@@ -10,6 +11,8 @@
                 <div class="card-body">
                     <form method="POST" action="{{ route('register') }}">
                         @csrf
+                        <div class="cf-turnstile mb-3" data-sitekey="{{ config('services.turnstile.site_key') }}" data-action="signup"></div>
+                        @error('cf-turnstile-response')<div class="text-danger mb-3"><strong>{{ $message }}</strong></div>@enderror
 
                         <div class="row mb-3">
                             <label for="name" class="col-md-4 col-form-label text-md-end">{{ __('Name') }}</label>

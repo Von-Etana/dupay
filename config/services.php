@@ -2,6 +2,12 @@
 
 return [
 
+    'turnstile' => [
+        'site_key' => env('TURNSTILE_SITE_KEY'),
+        'secret' => env('TURNSTILE_SECRET'),
+        'hostnames' => env('TURNSTILE_HOSTNAMES', 'mydupay.com,www.mydupay.com,newadmin.mydupay.com'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services
