@@ -39,9 +39,6 @@ class LoginChallengeService
             if ((int) $user->ban_status === 1) {
                 return $this->error('account_blocked', 'Your account is blocked. Contact support.', 403);
             }
-            if ((string) $user->email_verify !== "1") {
-                return $this->error('email_unverified', 'Your email address is not verified. Please verify your email with the OTP sent to you before signing in.', 403);
-            }
             if ($this->isReviewAccount($user)) {
                 if ($request->filled('fcmToken')) {
                     $user->fcmToken = $request->input('fcmToken');
@@ -51,6 +48,9 @@ class LoginChallengeService
                 $this->security->recordEvent('review_account_otp_bypass', $user, $request);
                 Log::notice('Review account authenticated without OTP', ['user_id' => $user->id, 'email' => $user->email, 'ip' => $request->ip()]);
                 return ['success' => true, 'code' => 'authenticated', 'access_token' => $token->accessToken, 'user' => $user->fresh('profile')];
+            }
+            if ((string) $user->email_verify !== "1") {
+                return $this->error('email_unverified', 'Your email address is not verified. Please verify your email with the OTP sent to you before signing in.', 403);
             }
             $device = TrustedDevice::where('user_id', $user->id)
                 ->where('device_hash', $this->deviceHash($request))
