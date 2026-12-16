@@ -38,7 +38,8 @@
     
                             <p><strong>User:</strong> {{ $request->user->profile->first_name . ' ' . $request->user->profile->last_name ?? 'N/A' }}</p>
 
-                            <p><strong>Currency:</strong> {{ $request->currency }}</p>
+                            @php($requestCurrency = \App\Services\BridgeClient::normalizeCurrency((string) $request->currency))
+                            <p><strong>Requested account:</strong> <span class="badge badge-{{ $requestCurrency === 'USD' ? 'primary' : ($requestCurrency === 'EUR' ? 'info' : 'secondary') }}">{{ $requestCurrency === 'USD' ? 'US Dollar (USD)' : ($requestCurrency === 'EUR' ? 'Euro (EUR)' : ($requestCurrency === 'GBP' ? 'British Pound (GBP)' : $requestCurrency)) }}</span></p>
                             <p><strong>BVN:</strong> {{ $request->bvn ?? 'N/A' }}</p>
                             
                             <p><strong>Address Line 1:</strong> {{ $request->address_line1 }}</p>

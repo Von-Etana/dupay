@@ -2,7 +2,7 @@
 @section('title', 'Bridge KYC Review')
 @section('content')
 <div class="layout-px-spacing"><div class="middle-content container-xxl p-0"><div class="statbox widget box box-shadow"><div class="widget-content widget-content-area">
-<h2>Bridge KYC Review — Request #{{ $accountRequest->id }}</h2>
+<h2>Bridge KYC Review — {{ \App\Services\BridgeClient::normalizeCurrency((string) $accountRequest->currency) }} Request #{{ $accountRequest->id }}</h2>
 <p>Applicant: {{ $accountRequest->user->profile->first_name ?? '' }} {{ $accountRequest->user->profile->last_name ?? '' }} ({{ $accountRequest->user->email ?? '' }})</p>
 <p>Dupay request: {{ $accountRequest->status }} | Bridge KYC: {{ $customer['status'] ?? 'Not submitted' }}</p>
 <p>Bridge endorsements: @foreach(($customer['endorsements'] ?? []) as $endorsement) {{ $endorsement['name'] ?? '' }} ({{ $endorsement['status'] ?? '' }}) @endforeach</p>

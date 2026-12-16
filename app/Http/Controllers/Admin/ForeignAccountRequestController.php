@@ -33,9 +33,21 @@ class ForeignAccountRequestController extends Controller
             ],
         ];
         
-        $requests = ForeignAccountRequest::with('user')->latest()->paginate(20);
+        $currency = strtoupper((string) request()->query('currency', ''));
+        if (!in_array($currency, ['', 'USD', 'EUR', 'GBP'], true)) {
+            $currency = '';
+        }
+        $requests = ForeignAccountRequest::with('user.profile')
+            ->when($currency !== '', function ($query) use ($currency) {
+                if ($currency === 'GBP') {
+                    $query->whereIn('currency', ['GBP', 'GPB']);
+                } else {
+                    $query->where('currency', $currency);
+                }
+            })
+            ->latest()->paginate(20)->withQueryString();
 
-        return view('admin.foreign-accounts.index', compact('requests') + $data);
+        return view('admin.foreign-accounts.index', compact('requests', 'currency') + $data);
     }
 
     public function show($id)

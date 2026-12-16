@@ -34,8 +34,17 @@
 					<div class="widget-content widget-content-area">
 						<div id="item_table_wrapper" class="dataTables_wrapper container-fluid dt-bootstrap4 no-footer">
 							<div class="table-responsive">
-							    <div class="m-2">
-                                    <input type="text" id="tableSearch" class="form-control" placeholder="Search cards..." style="width:300px">
+								    <div class="m-2 d-flex align-items-center flex-wrap" style="gap:12px">
+                                    <form method="GET" action="{{ route('admin.foreign-accounts.index') }}" class="d-flex align-items-center" style="gap:8px">
+                                        <label for="currencyFilter" class="mb-0">Account currency</label>
+                                        <select id="currencyFilter" name="currency" class="form-control" onchange="this.form.submit()">
+                                            <option value="" @selected($currency === '')>All currencies</option>
+                                            <option value="USD" @selected($currency === 'USD')>US Dollar (USD)</option>
+                                            <option value="EUR" @selected($currency === 'EUR')>Euro (EUR)</option>
+                                            <option value="GBP" @selected($currency === 'GBP')>British Pound (GBP)</option>
+                                        </select>
+                                    </form>
+                                    <input type="text" id="tableSearch" class="form-control" placeholder="Search this page..." style="width:260px">
                                 </div>
 								<table id="item_table" class="table style-3 dt-table-hover dataTable no-footer" role="grid" aria-describedby="item_table_info" style="width: 2298px;">
 									<thead>
@@ -52,8 +61,9 @@
 									    @forelse($requests as $req)
                                             <tr>
                                                 <td>{{ $req->id }}</td>
-                                                <td>{{ $req->user->profile->first_name.' '.$req->user->profile->last_name }}</td>
-                                                <td>{{ $req->currency }}</td>
+                                                <td>{{ trim(($req->user->profile->first_name ?? '').' '.($req->user->profile->last_name ?? '')) ?: ($req->user->email ?? 'Unknown user') }}</td>
+                                                @php($requestCurrency = strtoupper($req->currency) === 'GPB' ? 'GBP' : strtoupper($req->currency))
+                                                <td><span class="badge badge-{{ $requestCurrency === 'USD' ? 'primary' : ($requestCurrency === 'EUR' ? 'info' : 'secondary') }}">{{ $requestCurrency === 'USD' ? 'US Dollar (USD)' : ($requestCurrency === 'EUR' ? 'Euro (EUR)' : ($requestCurrency === 'GBP' ? 'British Pound (GBP)' : $requestCurrency)) }}</span></td>
                                                 <td>{{ $req->status ?? 'pending' }}</td>
                                                 <td>{{ $req->created_at->format('d M, Y') }}</td>
                                                 <td>
