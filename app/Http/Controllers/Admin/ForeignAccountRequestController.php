@@ -252,20 +252,12 @@ class ForeignAccountRequestController extends Controller
         }
 
         $currency = BridgeClient::normalizeCurrency((string) $accountRequest->currency);
-        $requiredEndorsement = BridgeClient::requiredEndorsement($currency);
-
         try {
             $bridge = app(BridgeClient::class);
             $customer = $bridge->customer($accountRequest->bridge_customer_id);
             $accountRequest->update(['bridge_customer_status' => $customer['status'] ?? 'unknown']);
-            if (($customer['status'] ?? null) !== 'active') {
-                return $this->errorRedirect('Bridge customer verification is not approved yet.');
-            }
-            foreach (($customer['endorsements'] ?? []) as $endorsement) {
-                $name = $endorsement['name'] ?? null;
-                if (($name === 'base' || $name === $requiredEndorsement) && ($endorsement['status'] ?? null) !== 'approved') {
-                    return $this->errorRedirect("Bridge has not approved the customer for {$currency} ({$name}) account rails.");
-                }
+            if (!BridgeClient::canIssueAccount($customer, $currency)) {
+                return $this->errorRedirect("Bridge customer KYC or {$currency} account endorsement is not approved yet.");
             }
 
             // A retry must reconcile an existing account before attempting issuance again.

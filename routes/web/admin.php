@@ -15,6 +15,7 @@ use App\Http\Controllers\Admin\PhysicalCardController;
 use App\Http\Controllers\Admin\VirtualUsdCardController;
 use App\Http\Controllers\Admin\PushUpdatesController;
 use App\Http\Controllers\Admin\ForeignAccountRequestController;
+use App\Http\Controllers\Admin\BridgeKycController;
 use App\Http\Controllers\Admin\VirtualNGNCardController;
 use App\Http\Controllers\Admin\ForeignAccountController;
 use App\Http\Controllers\Admin\ExchangeRateController;
@@ -212,6 +213,8 @@ Route::group(['prefix' => 'adminoffice'], function () {
         Route::post('/{id}/decline', [ForeignAccountRequestController::class, 'decline'])->name('decline');
         Route::post('/{id}/create-bank-account', [ForeignAccountRequestController::class, 'createBankAccount'])->name('create.bank.account');
         Route::post('/{id}/bridge-status', [ForeignAccountRequestController::class, 'updateBridgeStatus'])->middleware('can:approve_foreign_account_requests')->name('bridge.status');
+        Route::get('/{id}/bridge-kyc', [BridgeKycController::class, 'review'])->middleware('can:submit_bridge_kyc')->name('bridge.kyc.review');
+        Route::post('/{id}/bridge-kyc', [BridgeKycController::class, 'submit'])->middleware('can:submit_bridge_kyc')->name('bridge.kyc.submit');
     });
     
     Route::prefix('foreign-accounts')->name('foreign.accounts.')->group(function () {

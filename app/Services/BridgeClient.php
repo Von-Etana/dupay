@@ -43,6 +43,21 @@ class BridgeClient
         };
     }
 
+    public static function canIssueAccount(array $customer, string $currency): bool
+    {
+        if (($customer['status'] ?? null) !== 'active') {
+            return false;
+        }
+        $approved = [];
+        foreach (($customer['endorsements'] ?? []) as $endorsement) {
+            if (($endorsement['status'] ?? null) === 'approved') {
+                $approved[] = $endorsement['name'] ?? null;
+            }
+        }
+        return in_array('base', $approved, true)
+            && in_array(self::requiredEndorsement($currency), $approved, true);
+    }
+
     public function customer(string $id): array
     {
         $response = $this->request()->get('/customers/' . rawurlencode($id));
@@ -72,6 +87,15 @@ class BridgeClient
             throw new RuntimeException('Bridge customer creation failed (HTTP ' . $response->status() . ').');
         }
 
+        return $response->json();
+    }
+
+    public function updateCustomer(string $id, array $details): array
+    {
+        $response = $this->request()->put('/customers/' . rawurlencode($id), $details);
+        if (!$response->successful() || !$response->json('id')) {
+            throw new RuntimeException('Bridge customer update failed (HTTP ' . $response->status() . ').');
+        }
         return $response->json();
     }
 

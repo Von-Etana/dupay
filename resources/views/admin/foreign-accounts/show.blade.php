@@ -129,6 +129,9 @@
                             </p>
                             
                             @if(config('services.bridge.enabled') || $request->bridge_customer_id)
+                            @can('submit_bridge_kyc')
+                            <p><a class="btn btn-primary" href="{{ route('admin.foreign-accounts.bridge.kyc.review', $request->id) }}">Review and Submit Bridge KYC</a></p>
+                            @endcan
                             <p><strong>Provider:</strong> <span class="badge badge-primary">Bridge (bridge.xyz)</span></p>
                             <p><strong>Bridge Customer ID:</strong>
                                 <span class="badge badge-{{ empty($request->bridge_customer_id) ? 'warning' : 'info' }}">
