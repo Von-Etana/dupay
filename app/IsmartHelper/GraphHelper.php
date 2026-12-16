@@ -376,7 +376,10 @@ function CreateGraphBankAccount(User $user, $currency): array
     try {
         $payload = [
             "currency" => $currency ?? "USD",
-            "autosweep_enabled" => true,
+            // New personal USD issuance requires a USD settlement wallet when
+            // autosweep is enabled. Keep it disabled unless explicitly
+            // configured and funded for this organisation.
+            "autosweep_enabled" => filter_var(env('GRAPH_USD_AUTOSWEEP_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
             "whitelist_enabled" => false,
             "person_id" => $user->graph_person_id,
             "label" => "{$user->profile->username}'s Oval Account",
@@ -391,12 +394,26 @@ function CreateGraphBankAccount(User $user, $currency): array
             'json' => $payload
         ]);
 
+        $httpStatus = $response->getStatusCode();
         $result = json_decode($response->getBody()->getContents(), true);
+        $data = $result['data'] ?? [];
+
+        // Graph USD issuance is asynchronous. HTTP 201 means processing has
+        // started; bank details may be null until account.created arrives.
+        if ($httpStatus === 201) {
+            return [
+                'status'  => true,
+                'pending' => true,
+                'message' => $result['message'] ?? 'Bank account issuance is processing.',
+                'data'    => $data,
+            ];
+        }
 
         return [
             'status'  => ($result['status'] ?? 'error') === 'success',
+            'pending' => false,
             'message' => $result['message'] ?? 'No message returned',
-            'data'    => $result['data'] ?? null,
+            'data'    => $data ?: null,
         ];
 
     } catch (\GuzzleHttp\Exception\ClientException $e) {
@@ -409,6 +426,7 @@ function CreateGraphBankAccount(User $user, $currency): array
 
         return [
             'status'  => false,
+            'pending' => false,
             'message' => $errorBody['message'] ?? 'Client error occurred',
             'data'    => null,
         ];
@@ -419,6 +437,7 @@ function CreateGraphBankAccount(User $user, $currency): array
 
         return [
             'status'  => false,
+            'pending' => false,
             'message' => $e->getMessage(),
             'data'    => null,
         ];

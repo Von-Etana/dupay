@@ -62,6 +62,17 @@ class GraphWebHookController extends Controller
                 ]
             );
 
+            // The issuance request is not complete until this event arrives.
+            // Reconcile the pending request using Graph's account ID and only
+            // then expose the account as approved/active to the admin and user.
+            \App\Models\ForeignAccountRequest::where('account_id', $data['id'] ?? null)
+                ->update([
+                    'status' => 'approved',
+                    'account_number' => $data['account_number'] ?? null,
+                    'bank_name' => $data['bank_name'] ?? null,
+                    'decline_reason' => null,
+                ]);
+
             if (getSiteSettings("email_notify") == "Yes") {
                 $message = "We are pleased to inform you that your foreign account has been successfully created. 🎉\n\n"
                     . "Account Details:\n"
@@ -76,9 +87,13 @@ class GraphWebHookController extends Controller
         }
 
         elseif ($event === 'account.issuance.failed') {
-            
-            $user->graph_person_id = NULL;
-            $user->save();
+            // Keep the Graph person ID. It is reusable for a corrected or
+            // retried account request; a failed issuance must not erase KYC.
+            \App\Models\ForeignAccountRequest::where('account_id', $data['id'] ?? null)
+                ->update([
+                    'status' => 'rejected',
+                    'decline_reason' => $data['status_message'] ?? 'Graph account issuance failed.',
+                ]);
 
             if (getSiteSettings("email_notify") == "Yes") {
                 $reason = $data['status_message'] ?? "The Bank failed to issue your account.";

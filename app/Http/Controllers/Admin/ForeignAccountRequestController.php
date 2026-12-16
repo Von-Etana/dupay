@@ -11,6 +11,8 @@ use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use App\Services\BridgeClient;
+use App\Models\ForeignAccount;
 
 class ForeignAccountRequestController extends Controller
 {
@@ -102,6 +104,10 @@ class ForeignAccountRequestController extends Controller
     public function approve($id)
     {
         $requestData = ForeignAccountRequest::findOrFail($id);
+
+        if (config('services.bridge.enabled') && BridgeClient::isSupportedCurrency((string) $requestData->currency)) {
+            return $this->issueBridgeAccount($requestData);
+        }
     
         if ($requestData->status !== 'pending') {
             return $this->errorRedirect('This request has already been processed.');
@@ -129,16 +135,21 @@ class ForeignAccountRequestController extends Controller
                 if ($return['status']) {
     
                     $requestData->update([
-                        'status'         => 'approved',
+                        // Graph returns 201 while issuance is still pending.
+                        // Do not expose incomplete bank details as an active account.
+                        'status'         => !empty($return['pending']) ? 'pending' : 'approved',
                         'decline_reason' => null,
-                        'account_number' => $return['data']['accountNumber'] ?? null,
-                        'bank_name'      => $return['data']['bankName'] ?? null,
+                        'account_id'     => $return['data']['id'] ?? null,
+                        'account_number' => $return['data']['account_number'] ?? $return['data']['accountNumber'] ?? null,
+                        'bank_name'      => $return['data']['bank_name'] ?? $return['data']['bankName'] ?? null,
                     ]);
     
                     DB::commit();
     
                     return $this->successRedirect(
-                        'Request approved and virtual account created successfully on Graph.'
+                        !empty($return['pending'])
+                            ? 'Graph accepted the request. Account issuance is pending confirmation.'
+                            : 'Request approved and virtual account created successfully on Graph.'
                     );
     
                 } else {
@@ -169,6 +180,10 @@ class ForeignAccountRequestController extends Controller
     public function createBankAccount($id)
     {
         $requestData = ForeignAccountRequest::findOrFail($id);
+
+        if (config('services.bridge.enabled') && BridgeClient::isSupportedCurrency((string) $requestData->currency)) {
+            return $this->issueBridgeAccount($requestData);
+        }
     
         if ($requestData->status !== 'pending') {
             return $this->errorRedirect('This request has already been processed.');
@@ -192,16 +207,19 @@ class ForeignAccountRequestController extends Controller
             if ($return['status']) {
 
                 $requestData->update([
-                    'status'         => 'approved',
+                    'status'         => !empty($return['pending']) ? 'pending' : 'approved',
                     'decline_reason' => null,
-                    'account_number' => $return['data']['accountNumber'] ?? null,
-                    'bank_name'      => $return['data']['bankName'] ?? null,
+                    'account_id'     => $return['data']['id'] ?? null,
+                    'account_number' => $return['data']['account_number'] ?? $return['data']['accountNumber'] ?? null,
+                    'bank_name'      => $return['data']['bank_name'] ?? $return['data']['bankName'] ?? null,
                 ]);
 
                 DB::commit();
 
                 return $this->successRedirect(
-                    'Request approved and virtual account created successfully on Graph.'
+                    !empty($return['pending'])
+                        ? 'Graph accepted the request. Account issuance is pending confirmation.'
+                        : 'Request approved and virtual account created successfully on Graph.'
                 );
 
             } else {
@@ -218,6 +236,119 @@ class ForeignAccountRequestController extends Controller
             return $this->errorRedirect(
                 'Unexpected error: ' . $e->getMessage()
             );
+        }
+    }
+
+    private function issueBridgeAccount(ForeignAccountRequest $accountRequest)
+    {
+        if ($accountRequest->status !== 'pending') {
+            return $this->errorRedirect('This request has already been processed.');
+        }
+        if (!$accountRequest->user || !$accountRequest->user->hasVerifyWallet) {
+            return $this->errorRedirect('Wallet verification is required.');
+        }
+        if (!$accountRequest->bridge_customer_id) {
+            return $this->errorRedirect('The customer must complete Bridge terms and KYC before account creation.');
+        }
+
+        $currency = BridgeClient::normalizeCurrency((string) $accountRequest->currency);
+        $requiredEndorsement = BridgeClient::requiredEndorsement($currency);
+
+        try {
+            $bridge = app(BridgeClient::class);
+            $customer = $bridge->customer($accountRequest->bridge_customer_id);
+            $accountRequest->update(['bridge_customer_status' => $customer['status'] ?? 'unknown']);
+            if (($customer['status'] ?? null) !== 'active') {
+                return $this->errorRedirect('Bridge customer verification is not approved yet.');
+            }
+            foreach (($customer['endorsements'] ?? []) as $endorsement) {
+                $name = $endorsement['name'] ?? null;
+                if (($name === 'base' || $name === $requiredEndorsement) && ($endorsement['status'] ?? null) !== 'approved') {
+                    return $this->errorRedirect("Bridge has not approved the customer for {$currency} ({$name}) account rails.");
+                }
+            }
+
+            // A retry must reconcile an existing account before attempting issuance again.
+            if ($accountRequest->account_id) {
+                $account = $bridge->virtualAccount($accountRequest->bridge_customer_id, $accountRequest->account_id);
+            } else {
+                $accounts = $bridge->virtualAccounts($accountRequest->bridge_customer_id);
+                $items = $accounts['data'] ?? $accounts;
+                $account = null;
+                if (is_array($items)) {
+                    foreach ($items as $item) {
+                        if (is_array($item) && strtolower((string) ($item['source_deposit_instructions']['currency'] ?? '')) === strtolower($currency)) {
+                            $account = $item;
+                            break;
+                        }
+                    }
+                }
+                if (!$account) {
+                    $account = $bridge->createVirtualAccount(
+                        $accountRequest->bridge_customer_id,
+                        $currency,
+                        'dupay-foreign-account-' . $accountRequest->id
+                    );
+                }
+            }
+
+            if (empty($account['id']) || ($account['customer_id'] ?? null) !== $accountRequest->bridge_customer_id) {
+                return $this->errorRedirect('Bridge returned an account that could not be matched to this customer.');
+            }
+
+            $normalized = BridgeClient::normalizeDepositInstructions($account);
+            $activated = $normalized['activated'];
+
+            $accountRequest->update([
+                'account_id' => $account['id'],
+                'account_number' => $normalized['account_number'],
+                'bank_name' => $normalized['bank_name'],
+                'bridge_bank_routing_number' => $normalized['routing_number'],
+                'status' => $activated ? 'approved' : 'pending',
+                'decline_reason' => null,
+            ]);
+
+            if ($activated) {
+                $foreignAccount = ForeignAccount::where('user_id', $accountRequest->user_id)
+                    ->whereRaw('UPPER(currency) = ?', [$currency])
+                    ->whereIn('status', ['pending', 'active'])
+                    ->latest('id')
+                    ->first();
+
+                $faData = [
+                    'user_id' => $accountRequest->user_id,
+                    'account_id' => $account['id'],
+                    'holder_id' => $accountRequest->bridge_customer_id,
+                    'account_number' => $normalized['account_number'],
+                    'account_name' => $normalized['account_name'],
+                    'bank_name' => $normalized['bank_name'],
+                    'bank_code' => $normalized['bank_code'],
+                    'routing_number' => $normalized['routing_number'],
+                    'swift_code' => $normalized['swift_code'],
+                    'iban' => $normalized['iban'],
+                    'bank_address' => $normalized['bank_address'],
+                    'currency' => $currency,
+                    'status' => 'active',
+                    'bank_data' => json_encode($account),
+                ];
+
+                if ($foreignAccount) {
+                    $foreignAccount->update($faData);
+                } else {
+                    ForeignAccount::create($faData);
+                }
+            }
+
+            return $this->successRedirect($activated
+                ? "Bridge {$currency} account is active. Bank instructions have been saved."
+                : "Bridge accepted the {$currency} request. Account issuance is pending confirmation.");
+        } catch (\Throwable $error) {
+            \Log::error('Bridge account issuance failed', [
+                'request_id' => $accountRequest->id,
+                'currency' => $currency,
+                'error' => $error->getMessage(),
+            ]);
+            return $this->errorRedirect('Bridge account issuance could not be confirmed. Please retry later.');
         }
     }
     

@@ -9,10 +9,13 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use App\Models\ForeignAccountRequest;
 use App\Models\ForeignAccount;
+use App\Services\BridgeClient;
 use Carbon\Carbon;
 use App\Models\User;
 use App\TraitsFolder\MailTrait;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 class ForeignAccountController extends Controller
@@ -22,7 +25,7 @@ class ForeignAccountController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'currency'                => 'required|string|in:GPB,USD,EUR',
+            'currency'                => 'required|string|in:GBP,GPB,USD,EUR',
             'bvn'                     => 'required|digits:11',
             'address_line1'           => 'required|string|max:255',
             'address_line2'           => 'nullable|string|max:255',
@@ -112,18 +115,41 @@ class ForeignAccountController extends Controller
         $validated['document2'] = $saveBase64($request->document2, 'foreign_accounts/documents2', 'utility');
         $validated['document3'] = $saveBase64($request->document3, 'foreign_accounts/documents3', 'bank');
     
+        $normalizedCurrency = BridgeClient::normalizeCurrency($validated['currency']);
+        $validated['currency'] = $normalizedCurrency;
         $validated['user_id'] = Auth::id();
+
+        if (config('services.bridge.onboarding_enabled') && BridgeClient::isSupportedCurrency($normalizedCurrency)) {
+            $existingBridge = ForeignAccountRequest::where('user_id', Auth::id())
+                ->whereNotNull('bridge_customer_id')
+                ->latest('id')
+                ->first();
+            if ($existingBridge) {
+                $validated['bridge_customer_id'] = $existingBridge->bridge_customer_id;
+                $validated['bridge_customer_status'] = $existingBridge->bridge_customer_status;
+                $validated['bridge_agreement_id'] = $existingBridge->bridge_agreement_id;
+            }
+        }
     
         try {
     
-            ForeignAccountRequest::create($validated);
+            $accountRequest = ForeignAccountRequest::create($validated);
     
             ForeignAccount::create([
                 'user_id'  => Auth::id(),
                 'status'   => 'pending',
-                'currency' => $request->currency,
+                'currency' => $normalizedCurrency,
                 'active'   => false,
             ]);
+
+            $onboardingUrl = null;
+            if (config('services.bridge.onboarding_enabled') && BridgeClient::isSupportedCurrency($normalizedCurrency)) {
+                $onboardingUrl = URL::temporarySignedRoute(
+                    'bridge.onboarding.start',
+                    now()->addDays(7),
+                    ['accountRequest' => $accountRequest->id]
+                );
+            }
     
             /*
             |--------------------------------------------------------------------------
@@ -141,6 +167,10 @@ class ForeignAccountController extends Controller
     
                     <p>If you did not make this request, please contact support immediately.</p>
                 ';
+                if ($onboardingUrl) {
+                    $message .= '<p>To continue your ' . e($normalizedCurrency) . ' account request, please complete Bridge terms and identity verification: '
+                        . '<a href="' . e($onboardingUrl) . '">Continue verification</a>.</p>';
+                }
     
                 $this->sendMail(
                     $user->email,
@@ -156,10 +186,16 @@ class ForeignAccountController extends Controller
                 ]);
             }
     
-            return response()->json([
+            $responsePayload = [
                 'success' => true,
                 'message' => 'Your foreign account request has been submitted and is under review.',
-            ], 201);
+            ];
+            if ($onboardingUrl) {
+                $responsePayload['onboarding_url'] = $onboardingUrl;
+                $responsePayload['request_id'] = $accountRequest->id;
+            }
+
+            return response()->json($responsePayload, 201);
     
         } catch (\Exception $e) {
     
@@ -200,8 +236,103 @@ class ForeignAccountController extends Controller
             return response(['success' => false, 'message' => "Incorrect Transaction Pin"]);
         }
     
-        // Create foreign account
-        $response = CreateGraphBankAccount($user, $request->currency);
+        $currency = BridgeClient::normalizeCurrency((string) $request->currency);
+
+        if (config('services.bridge.enabled') && BridgeClient::isSupportedCurrency($currency)) {
+            $accountRequest = ForeignAccountRequest::where('user_id', $user->id)
+                ->whereRaw('UPPER(currency) = ?', [$currency])
+                ->latest('id')
+                ->first();
+
+            if (!$accountRequest) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Please submit a {$currency} foreign account request first.",
+                ], 400);
+            }
+
+            if (!$accountRequest->bridge_customer_id) {
+                $onboardingUrl = config('services.bridge.onboarding_enabled')
+                    ? URL::temporarySignedRoute('bridge.onboarding.start', now()->addDays(7), ['accountRequest' => $accountRequest->id])
+                    : null;
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Please complete Bridge terms and identity verification first.',
+                    'onboarding_url' => $onboardingUrl,
+                ], 400);
+            }
+
+            try {
+                $bridge = app(BridgeClient::class);
+                $customer = $bridge->customer($accountRequest->bridge_customer_id);
+                $accountRequest->update(['bridge_customer_status' => $customer['status'] ?? 'unknown']);
+
+                if (($customer['status'] ?? null) !== 'active') {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Your Bridge identity verification is still under review.',
+                        'bridge_status' => $customer['status'] ?? 'unknown',
+                    ], 400);
+                }
+
+                $account = $bridge->createVirtualAccount(
+                    $accountRequest->bridge_customer_id,
+                    $currency,
+                    'dupay-foreign-account-' . $accountRequest->id
+                );
+                $normalized = BridgeClient::normalizeDepositInstructions($account);
+
+                $accountRequest->update([
+                    'account_id' => $account['id'] ?? null,
+                    'account_number' => $normalized['account_number'],
+                    'bank_name' => $normalized['bank_name'],
+                    'bridge_bank_routing_number' => $normalized['routing_number'],
+                    'status' => $normalized['activated'] ? 'approved' : 'pending',
+                ]);
+
+                if ($normalized['activated'] && !empty($account['id'])) {
+                    ForeignAccount::updateOrCreate(
+                        ['user_id' => $user->id, 'currency' => $currency],
+                        [
+                            'account_id' => $account['id'],
+                            'holder_id' => $accountRequest->bridge_customer_id,
+                            'account_number' => $normalized['account_number'],
+                            'account_name' => $normalized['account_name'],
+                            'bank_name' => $normalized['bank_name'],
+                            'bank_code' => $normalized['bank_code'],
+                            'routing_number' => $normalized['routing_number'],
+                            'swift_code' => $normalized['swift_code'],
+                            'iban' => $normalized['iban'],
+                            'bank_address' => $normalized['bank_address'],
+                            'status' => 'active',
+                            'bank_data' => json_encode($account),
+                        ]
+                    );
+                }
+
+                return response()->json([
+                    'success' => true,
+                    'message' => $normalized['activated']
+                        ? "Your {$currency} foreign account is now active."
+                        : "Your {$currency} foreign account request has been submitted and is under review.",
+                ]);
+            } catch (\Throwable $e) {
+                \Log::error('Bridge API createAccount failed', [
+                    'user_id' => $user->id,
+                    'currency' => $currency,
+                    'error' => $e->getMessage(),
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unable to create account. Please try again later.',
+                ], 500);
+            }
+        }
+
+        // Legacy Graph fallback (only when Bridge is disabled)
+        $response = CreateGraphBankAccount($user, $currency);
     
         if ($response['status'] === true) {
             return response()->json([
@@ -219,11 +350,12 @@ class ForeignAccountController extends Controller
     
     public function getForeignAccount($currency)
     {
-        $currency = strtoupper($currency);
+        $currency = BridgeClient::normalizeCurrency((string) $currency);
         $user = Auth::user();
     
         $foreignAccount = ForeignAccount::where('user_id', $user->id)
-            ->where('currency', $currency) 
+            ->whereRaw('UPPER(currency) = ?', [$currency])
+            ->latest('id')
             ->first();
     
         if (!$foreignAccount) {
@@ -231,40 +363,39 @@ class ForeignAccountController extends Controller
                 'success' => true,
                 'message' => "No {$currency} foreign account found for this user.",
                 'data' => null,
-            ],200);
+            ], 200);
+        }
+
+        // If Bridge is enabled and account details are still pending, attempt a live refresh.
+        if (config('services.bridge.enabled')
+            && BridgeClient::isSupportedCurrency($currency)
+            && !empty($foreignAccount->account_id)
+            && !empty($foreignAccount->holder_id)
+            && ($foreignAccount->status !== 'active' || empty($foreignAccount->account_number))) {
+            try {
+                $account = app(BridgeClient::class)->virtualAccount($foreignAccount->holder_id, $foreignAccount->account_id);
+                $normalized = BridgeClient::normalizeDepositInstructions($account);
+                $foreignAccount->update([
+                    'account_number' => $normalized['account_number'] ?? $foreignAccount->account_number,
+                    'account_name'   => $normalized['account_name'] ?? $foreignAccount->account_name,
+                    'bank_name'      => $normalized['bank_name'] ?? $foreignAccount->bank_name,
+                    'bank_code'      => $normalized['bank_code'] ?? $foreignAccount->bank_code,
+                    'routing_number' => $normalized['routing_number'] ?? $foreignAccount->routing_number,
+                    'swift_code'     => $normalized['swift_code'] ?? $foreignAccount->swift_code,
+                    'iban'           => $normalized['iban'] ?? $foreignAccount->iban,
+                    'bank_address'   => $normalized['bank_address'] ?? $foreignAccount->bank_address,
+                    'status'         => $normalized['activated'] ? 'active' : $foreignAccount->status,
+                    'bank_data'      => json_encode($account),
+                ]);
+            } catch (\Throwable $e) {
+                \Log::warning('Bridge account refresh skipped', [
+                    'user_id' => $user->id,
+                    'currency' => $currency,
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
         
-        
-         return response()->json([
-            'success'  => true,
-            'message' => "{$currency} foreign account fetched and updated successfully.",
-            'data'    => $foreignAccount,
-        ]);
-    
-        $latestData = FetchGraphBankAccount($foreignAccount->account_id);
-    
-        if (!$latestData || empty($latestData['status']) || !$latestData['status'] || empty($latestData['data'])) {
-            return response()->json([
-                'success' => false,
-                'message' => $latestData['message'] ?? "Unable to fetch updated {$currency} account details.",
-            ], 500);
-        }
-    
-        $data = $latestData['data'];
-    
-        $foreignAccount->update([
-            'account_number' => $data['account_number'] ?? $foreignAccount->account_number,
-            'account_name'   => $data['account_name'] ?? $foreignAccount->account_name,
-            'bank_name'      => $data['bank_name'] ?? $foreignAccount->bank_name,
-            'bank_code'      => $data['bank_code'] ?? $foreignAccount->bank_code,
-            'routing_number' => $data['routing_number'] ?? $foreignAccount->routing_number,
-            'swift_code' => $data['swift_code'] ?? NULL,
-            'iban' => $data['iban'] ?? NULL,
-            'bank_address' => $data['bank_address'] ?? NULL,
-            'beneficiary_address' => $data['beneficiary_address'] ?? NULL,
-            'balance'        => $data['balance'] ?? $foreignAccount->balance,
-        ]);
-    
         return response()->json([
             'success'  => true,
             'message' => "{$currency} foreign account fetched and updated successfully.",
@@ -291,13 +422,36 @@ class ForeignAccountController extends Controller
         }
     
         try {
-            $bank = ForeignAccount::findOrFail($id);
+            $bank = ForeignAccount::where('user_id', $user->id)->findOrFail($id);
     
             if (empty($bank->account_id)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Invalid or missing account ID for this record.',
                 ], 400);
+            }
+
+            if (config('services.bridge.enabled') && !empty($bank->holder_id)) {
+                $created = app(BridgeClient::class)->createExternalAccount(
+                    $bank->holder_id,
+                    [
+                        'currency' => strtolower(BridgeClient::normalizeCurrency((string) $bank->currency)),
+                        'account_owner_name' => $request->input('account_name', trim(($user->profile->first_name ?? '') . ' ' . ($user->profile->last_name ?? ''))),
+                        'bank_name' => $request->input('bank_name'),
+                        'account' => [
+                            'account_number' => $validated['account_number'],
+                            'routing_number' => $validated['bank_id'],
+                            'checking_or_savings' => $request->input('account_type', 'checking'),
+                        ],
+                    ],
+                    'dupay-ext-' . $user->id . '-' . hash('sha256', $validated['account_number'] . '|' . $validated['bank_id'])
+                );
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'External account added successfully.',
+                    'data' => $created,
+                ]);
             }
     
             $response = GraphWhitelistBankAccount(
@@ -352,13 +506,23 @@ class ForeignAccountController extends Controller
         }
     
         try {
-            $bank = ForeignAccount::findOrFail($id);
+            $bank = ForeignAccount::where('user_id', $user->id)->findOrFail($id);
     
             if (empty($bank->account_id)) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Invalid or missing account ID for this record.',
                 ], 400);
+            }
+
+            if (config('services.bridge.enabled') && !empty($bank->holder_id)) {
+                $externalAccounts = app(BridgeClient::class)->listExternalAccounts($bank->holder_id);
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'External accounts fetched successfully.',
+                    'data' => $externalAccounts['data'] ?? $externalAccounts,
+                ]);
             }
     
             $response = GraphListWhitelistedAccounts(
@@ -397,7 +561,7 @@ class ForeignAccountController extends Controller
         }
     }
     
-    public function removeWhitelistAccount($id, $item_id)
+    public function removeWhitelistAccount(Request $request, $id, $item_id)
     {
         $user = Auth::user();
         
@@ -410,7 +574,7 @@ class ForeignAccountController extends Controller
         }
         
         try {
-            $bank = ForeignAccount::findOrFail($id);
+            $bank = ForeignAccount::where('user_id', $user->id)->findOrFail($id);
     
             if (empty($bank->account_id)) {
                 return response()->json([
@@ -424,6 +588,16 @@ class ForeignAccountController extends Controller
                     'success' => false,
                     'message' => 'Missing whitelist item ID.',
                 ], 400);
+            }
+
+            if (config('services.bridge.enabled') && !empty($bank->holder_id)) {
+                $deleted = app(BridgeClient::class)->deleteExternalAccount($bank->holder_id, $item_id);
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'External account removed successfully.',
+                    'data' => $deleted,
+                ]);
             }
     
             $response = RemoveGraphWhitelistedAccount($bank->account_id, $item_id);

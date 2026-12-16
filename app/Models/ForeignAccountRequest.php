@@ -33,6 +33,13 @@ class ForeignAccountRequest extends Model
         'document2_issue_date',
         'document2_expiry_date',
         'status',
+        'account_id',
+        'bridge_customer_id',
+        'bridge_customer_status',
+        'bridge_agreement_id',
+        'bridge_bank_routing_number',
+        'account_number',
+        'bank_name',
     ];
 
     public function user()
