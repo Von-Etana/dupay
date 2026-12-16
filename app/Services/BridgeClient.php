@@ -108,6 +108,19 @@ class BridgeClient
         return $response->json();
     }
 
+    public function setVirtualAccountActive(string $customerId, string $accountId, bool $active, string $key): array
+    {
+        $action = $active ? 'reactivate' : 'deactivate';
+        $response = $this->request()->withHeaders(['Idempotency-Key' => $key])->post(
+            '/customers/' . rawurlencode($customerId) . '/virtual_accounts/' . rawurlencode($accountId) . '/' . $action,
+            []
+        );
+        if (!$response->successful()) {
+            throw new RuntimeException('Bridge account ' . $action . ' failed (HTTP ' . $response->status() . ').');
+        }
+        return $response->json();
+    }
+
     public function createVirtualAccount(string $customerId, string $currency, string $idempotencyKey): array
     {
         $normalized = self::normalizeCurrency($currency);

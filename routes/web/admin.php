@@ -211,6 +211,7 @@ Route::group(['prefix' => 'adminoffice'], function () {
         Route::post('/{id}/approve', [ForeignAccountRequestController::class, 'approve'])->name('approve');
         Route::post('/{id}/decline', [ForeignAccountRequestController::class, 'decline'])->name('decline');
         Route::post('/{id}/create-bank-account', [ForeignAccountRequestController::class, 'createBankAccount'])->name('create.bank.account');
+        Route::post('/{id}/bridge-status', [ForeignAccountRequestController::class, 'updateBridgeStatus'])->middleware('can:approve_foreign_account_requests')->name('bridge.status');
     });
     
     Route::prefix('foreign-accounts')->name('foreign.accounts.')->group(function () {

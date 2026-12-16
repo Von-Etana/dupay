@@ -351,6 +351,47 @@ class ForeignAccountRequestController extends Controller
             return $this->errorRedirect('Bridge account issuance could not be confirmed. Please retry later.');
         }
     }
+
+    public function updateBridgeStatus(\Illuminate\Http\Request $request, $id)
+    {
+        $request->validate(['action' => 'required|in:deactivate,reactivate']);
+        $accountRequest = ForeignAccountRequest::findOrFail($id);
+        if (!$accountRequest->bridge_customer_id || !$accountRequest->account_id) {
+            return $this->errorRedirect('This request has no Bridge virtual account.');
+        }
+        $active = $request->input('action') === 'reactivate';
+        try {
+            $bridge = app(BridgeClient::class);
+            $current = $bridge->virtualAccount($accountRequest->bridge_customer_id, $accountRequest->account_id);
+            if (($current['customer_id'] ?? null) !== $accountRequest->bridge_customer_id || ($current['id'] ?? null) !== $accountRequest->account_id) {
+                return $this->errorRedirect('Bridge account ownership could not be confirmed.');
+            }
+            $expected = $active ? 'activated' : 'deactivated';
+            if (($current['status'] ?? null) !== $expected) {
+                $updated = $bridge->setVirtualAccountActive(
+                    $accountRequest->bridge_customer_id,
+                    $accountRequest->account_id,
+                    $active,
+                    'dupay-bridge-status-' . $accountRequest->id . '-' . $request->input('action') . '-' . \Illuminate\Support\Str::uuid()
+                );
+                if (($updated['status'] ?? null) !== $expected || ($updated['id'] ?? null) !== $accountRequest->account_id) {
+                    return $this->errorRedirect('Bridge did not confirm the account status change.');
+                }
+            }
+            ForeignAccount::where('user_id', $accountRequest->user_id)
+                ->where('account_id', $accountRequest->account_id)
+                ->update(['status' => $active ? 'active' : 'deactivated']);
+            \Log::notice('Admin changed Bridge virtual account status', [
+                'admin_id' => auth()->id(), 'request_id' => $accountRequest->id,
+                'account_id' => $accountRequest->account_id, 'action' => $request->input('action'),
+                'ip' => $request->ip(), 'correlation_id' => $request->header('X-Request-ID'),
+            ]);
+            return $this->successRedirect('Bridge virtual account ' . $expected . '.');
+        } catch (\Throwable $error) {
+            \Log::error('Bridge virtual account status change failed', ['request_id' => $accountRequest->id, 'error' => $error->getMessage()]);
+            return $this->errorRedirect('Bridge could not confirm the status change. Please try again.');
+        }
+    }
     
     private function successRedirect($message)
     {

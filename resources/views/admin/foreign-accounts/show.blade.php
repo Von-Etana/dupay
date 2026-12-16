@@ -142,6 +142,18 @@
                             </p>
                             @if($request->account_id)
                             <p><strong>Bridge Virtual Account ID:</strong> {{ $request->account_id }}</p>
+                            @can('approve_foreign_account_requests')
+                            <form action="{{ route('admin.foreign-accounts.bridge.status', $request->id) }}" method="POST" style="display:inline;">
+                                @csrf
+                                <input type="hidden" name="action" value="deactivate">
+                                <button class="btn btn-warning" onclick="return confirm('Deactivate this Bridge account and stop new deposits?')">Deactivate Account</button>
+                            </form>
+                            <form action="{{ route('admin.foreign-accounts.bridge.status', $request->id) }}" method="POST" style="display:inline;">
+                                @csrf
+                                <input type="hidden" name="action" value="reactivate">
+                                <button class="btn btn-success" onclick="return confirm('Reactivate this Bridge account?')">Reactivate Account</button>
+                            </form>
+                            @endcan
                             @endif
                             @if($request->account_number)
                             <p><strong>Account Number / IBAN:</strong> {{ $request->account_number }}</p>
