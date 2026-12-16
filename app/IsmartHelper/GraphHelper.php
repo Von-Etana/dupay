@@ -10,7 +10,7 @@ use Carbon\Carbon;
 function CreateGraphPerson(User $user, $data): array
 {
     $url = "https://api.useoval.com/person";
-    $token = config('services.graph.api_key');
+    $token = env('GRAPH_API_KEY');
     $maxRetries = 3;
     $retryDelay = 1;
 
@@ -150,38 +150,9 @@ $document1 = [
         $result = json_decode($response->getBody()->getContents(), true);
 
         Log::info('Graph API Response', [
-            'user_id' => $user->id,
-            'status' => $result['status'] ?? null,
+            'url' => $url,
+            'response' => $result,
         ]);
-
-        // Graph is idempotent by identity information. If a person already
-        // exists, reuse the provider person id and continue account creation
-        // instead of showing an error to the admin.
-        $resultMessage = is_array($result)
-            ? (string) ($result['message'] ?? $result['error'] ?? '')
-            : '';
-        if (stripos($resultMessage, 'already exists') !== false) {
-            preg_match('/\b[a-f0-9]{24,}\b/i', $resultMessage, $matches);
-            $existingPersonId = $matches[0] ?? null;
-            if ($existingPersonId) {
-                if (User::where('graph_person_id', $existingPersonId)->where('id', '!=', $user->id)->exists()
-                    || ($user->graph_person_id && $user->graph_person_id !== $existingPersonId)) {
-                    return ['status' => false, 'message' => 'This ID information is already linked to another account. Contact support.'];
-                }
-                $user->graph_person_id = $existingPersonId;
-                $user->save();
-                Log::warning('Graph person already exists; reusing existing person', [
-                    'user_id' => $user->id,
-                    'graph_person_id' => $existingPersonId,
-                ]);
-                return [
-                    'status' => true,
-                    'existing' => true,
-                    'message' => 'Graph person already exists. Reusing existing person.',
-                    'data' => ['id' => $existingPersonId],
-                ];
-            }
-        }
 
         // ✅ CORRECTED: Check API success based on actual response structure
         $isSuccess = isset($result['status']) && $result['status'] === 'success';
@@ -242,36 +213,11 @@ $document1 = [
         $errorBody = $e->getResponse()->getBody()->getContents();
         $decodedError = json_decode($errorBody, true);
 
-        // Oval reports an existing person with a 4xx response, so the normal
-        // success-response reconciliation above is never reached.
-        $message = is_array($decodedError) ? (string) ($decodedError['message'] ?? '') : '';
-        if (stripos($message, 'Person with the provided ID information already exists') !== false
-            && preg_match('/\b([a-f0-9]{32})\b/i', $message, $matches)) {
-            $existingPersonId = $matches[1];
-            $belongsToAnotherUser = User::where('graph_person_id', $existingPersonId)
-                ->where('id', '!=', $user->id)->exists();
-            if ($belongsToAnotherUser || ($user->graph_person_id && $user->graph_person_id !== $existingPersonId)) {
-                Log::warning('Graph person identity conflicts with an existing local account', [
-                    'user_id' => $user->id,
-                    'graph_person_id' => $existingPersonId,
-                ]);
-                return ['status' => false, 'message' => 'This ID information is already linked to another account. Contact support.'];
-            }
-            $user->graph_person_id = $existingPersonId;
-            $user->save();
-            return [
-                'status' => true,
-                'existing' => true,
-                'message' => 'Existing Graph person reused.',
-                'data' => ['id' => $existingPersonId],
-                'graph_person_id' => $existingPersonId,
-                'graph_person_saved' => true,
-            ];
-        }
-
         Log::error('Graph API Client Error', [
-            'user_id' => $user->id,
-            'http_status' => $e->getResponse()->getStatusCode(),
+            'url' => $url,
+            'payload' => $payload,
+            'response' => $decodedError,
+            'exception_message' => $e->getMessage(),
         ]);
 
         return [
@@ -283,8 +229,10 @@ $document1 = [
 
     } catch (\Exception $e) {
         Log::error('Graph API General Error', [
-            'user_id' => $user->id,
-            'exception_type' => get_class($e),
+            'url' => $url,
+            'payload' => $payload,
+            'exception_message' => $e->getMessage(),
+            'trace' => $e->getTraceAsString(),
         ]);
 
         return [
@@ -299,7 +247,7 @@ $document1 = [
 // function CreateGraphPerson(User $user, $data): array
 // {
 //     $url = "https://api.useoval.com/person";
-//     $token = config('services.graph.api_key');
+//     $token = env('GRAPH_API_KEY');
 
 //     $client = new Client(['timeout' => 30]);
 
@@ -419,10 +367,7 @@ $document1 = [
 function CreateGraphBankAccount(User $user, $currency): array
 {
     $url = "https://api.useoval.com/bank_account";
-    $token = config('services.graph.api_key');
-    if (!$token || !$user->graph_person_id) {
-        return ['status' => false, 'message' => 'Graph credentials or person ID are missing.', 'data' => null];
-    }
+    $token = env('GRAPH_API_KEY');
 
     $client = new Client([
         'timeout' => 30,
@@ -431,7 +376,10 @@ function CreateGraphBankAccount(User $user, $currency): array
     try {
         $payload = [
             "currency" => $currency ?? "USD",
-            "autosweep_enabled" => true,
+            // New personal USD issuance requires a USD settlement wallet when
+            // autosweep is enabled. Keep it disabled unless explicitly
+            // configured and funded for this organisation.
+            "autosweep_enabled" => filter_var(env('GRAPH_USD_AUTOSWEEP_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
             "whitelist_enabled" => false,
             "person_id" => $user->graph_person_id,
             "label" => "{$user->profile->username}'s Oval Account",
@@ -446,14 +394,26 @@ function CreateGraphBankAccount(User $user, $currency): array
             'json' => $payload
         ]);
 
+        $httpStatus = $response->getStatusCode();
         $result = json_decode($response->getBody()->getContents(), true);
+        $data = $result['data'] ?? [];
 
-        $account = is_array($result['data'] ?? null) ? $result['data'] : [];
-        $accountId = $account['id'] ?? $account['_id'] ?? null;
+        // Graph USD issuance is asynchronous. HTTP 201 means processing has
+        // started; bank details may be null until account.created arrives.
+        if ($httpStatus === 201) {
+            return [
+                'status'  => true,
+                'pending' => true,
+                'message' => $result['message'] ?? 'Bank account issuance is processing.',
+                'data'    => $data,
+            ];
+        }
+
         return [
-            'status'  => ($result['status'] ?? 'error') === 'success' && !empty($accountId),
+            'status'  => ($result['status'] ?? 'error') === 'success',
+            'pending' => false,
             'message' => $result['message'] ?? 'No message returned',
-            'data'    => $account,
+            'data'    => $data ?: null,
         ];
 
     } catch (\GuzzleHttp\Exception\ClientException $e) {
@@ -466,6 +426,7 @@ function CreateGraphBankAccount(User $user, $currency): array
 
         return [
             'status'  => false,
+            'pending' => false,
             'message' => $errorBody['message'] ?? 'Client error occurred',
             'data'    => null,
         ];
@@ -476,6 +437,7 @@ function CreateGraphBankAccount(User $user, $currency): array
 
         return [
             'status'  => false,
+            'pending' => false,
             'message' => $e->getMessage(),
             'data'    => null,
         ];
@@ -489,7 +451,7 @@ function FetchGraphBankAccount($bankAccountId)
     try {
         $response = $client->request('GET', "https://api.useoval.com/bank_account/{$bankAccountId}", [
             'headers' => [
-                'Authorization' => 'Bearer ' . config('services.graph.api_key'),
+                'Authorization' => 'Bearer ' . env('GRAPH_API_KEY'),
                 'Accept'        => 'application/json',
             ],
         ]);
@@ -570,7 +532,7 @@ function UpdateBankAccountStatus(string $bankAccountId, string $status)
     try {
         $response = $client->request('PATCH', "https://api.useoval.com/bank_account/{$bankAccountId}", [
             'headers' => [
-                'Authorization' => 'Bearer ' . config('services.graph.api_key'),
+                'Authorization' => 'Bearer ' . env('GRAPH_API_KEY'),
                 'accept' => 'application/json',
                 'content-type' => 'application/json',
             ],
@@ -612,7 +574,7 @@ function GraphWhitelistBankAccount(string $bankAccountId, string $accountNumber,
     try {
         $response = $client->request('POST', "https://api.useoval.com/bank_account/{$bankAccountId}/whitelist", [
             'headers' => [
-                'Authorization' => 'Bearer ' . config('services.graph.api_key'),
+                'Authorization' => 'Bearer ' . env('GRAPH_API_KEY'),
                 'accept' => 'application/json',
                 'content-type' => 'application/json',
             ],
@@ -662,7 +624,7 @@ function GraphListWhitelistedAccounts(string $bankAccountId, int $page = 1, int 
 
         $response = $client->request('GET', $url, [
             'headers' => [
-                'Authorization' => 'Bearer ' . config('services.graph.api_key'),
+                'Authorization' => 'Bearer ' . env('GRAPH_API_KEY'),
                 'accept' => 'application/json',
             ],
         ]);
@@ -710,7 +672,7 @@ function RemoveGraphWhitelistedAccount(string $accountId, string $whitelistId): 
         $client = new Client();
         $response = $client->delete($url, [
             'headers' => [
-                'Authorization' => 'Bearer ' . config('services.graph.api_key'),
+                'Authorization' => 'Bearer ' . env('GRAPH_API_KEY'),
                 'Accept'        => 'application/json',
             ],
         ]);
@@ -739,7 +701,7 @@ function clearWhitelistedAccounts(string $accountId): array
         $client = new Client();
         $response = $client->delete($url, [
             'headers' => [
-                'Authorization' => 'Bearer ' . config('services.graph.api_key'),
+                'Authorization' => 'Bearer ' . env('GRAPH_API_KEY'),
                 'Accept'        => 'application/json',
             ],
         ]);
@@ -769,7 +731,7 @@ function fetchGraphDeposit(string $depositId): array
 
         $response = $client->get("https://api.useoval.com/deposit/{$depositId}", [
             'headers' => [
-                'Authorization' => 'Bearer ' . config('services.graph.api_key'),
+                'Authorization' => 'Bearer ' . env('GRAPH_API_KEY'),
                 'Accept' => 'application/json',
             ],
             'timeout' => 30,
@@ -800,7 +762,7 @@ function listGraphDeposits(int $page = 1, int $perPage = 20): array
 
         $response = $client->get("https://api.useoval.com/deposit?page={$page}&per_page={$perPage}", [
             'headers' => [
-                'Authorization' => 'Bearer ' . config('services.graph.api_key'),
+                'Authorization' => 'Bearer ' . env('GRAPH_API_KEY'),
                 'Accept' => 'application/json',
             ],
             'timeout' => 30,

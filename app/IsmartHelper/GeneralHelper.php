@@ -254,6 +254,12 @@ function sendFcmNotification($deviceToken, $title, $body, $data = [])
         ];
     }
 
+    // FCM reserves the `from` data key. Keep the app-facing meaning while
+    // preventing Firebase from rejecting the entire notification payload.
+    if (array_key_exists('from', $data)) {
+        $data['sender'] = $data['from'];
+        unset($data['from']);
+    }
     $payload = [
         'message' => [
             'token' => $deviceToken,
@@ -322,6 +328,10 @@ function sendFcmToMultipleDevices(array $tokens, string $title, string $body, ar
     $accessToken = getFirebaseAccessToken();
     $client = new GuzzleClient();
 
+    if (array_key_exists('from', $data)) {
+        $data['sender'] = $data['from'];
+        unset($data['from']);
+    }
     foreach ($tokens as $token) {
         $payload = [
             'message' => [

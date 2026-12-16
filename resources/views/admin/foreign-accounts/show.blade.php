@@ -139,11 +139,56 @@
                                 </span>
                             </p>
                             
-                            <p><strong>Grahp Person ID:</strong>
+                            @if(config('services.bridge.enabled') || $request->bridge_customer_id)
+                            <p><strong>Provider:</strong> <span class="badge badge-primary">Bridge (bridge.xyz)</span></p>
+                            <p><strong>Bridge Customer ID:</strong>
+                                <span class="badge badge-{{ empty($request->bridge_customer_id) ? 'warning' : 'info' }}">
+                                    {{ $request->bridge_customer_id ?: 'Pending Customer Onboarding' }}
+                                </span>
+                            </p>
+                            <p><strong>Bridge KYC Status:</strong>
+                                <span class="badge badge-{{ ($request->bridge_customer_status ?? '') === 'active' ? 'success' : 'warning' }}">
+                                    {{ ucfirst($request->bridge_customer_status ?? 'Not Started') }}
+                                </span>
+                            </p>
+                            @if($request->account_id)
+                            <p><strong>Bridge Virtual Account ID:</strong> {{ $request->account_id }}</p>
+                            @can('approve_foreign_account_requests')
+                            <form action="{{ route('admin.foreign-accounts.bridge.status', $request->id) }}" method="POST" style="display:inline;">
+                                @csrf
+                                <input type="hidden" name="action" value="deactivate">
+                                <button class="btn btn-warning" onclick="return confirm('Deactivate this Bridge account and stop new deposits?')">Deactivate Account</button>
+                            </form>
+                            <form action="{{ route('admin.foreign-accounts.bridge.status', $request->id) }}" method="POST" style="display:inline;">
+                                @csrf
+                                <input type="hidden" name="action" value="reactivate">
+                                <button class="btn btn-success" onclick="return confirm('Reactivate this Bridge account?')">Reactivate Account</button>
+                            </form>
+                            @endcan
+                            @endif
+                            @if($request->account_number)
+                            <p><strong>Account Number / IBAN:</strong> {{ $request->account_number }}</p>
+                            @endif
+                            @if($request->bridge_bank_routing_number)
+                            <p><strong>Routing Number / Sort Code:</strong> {{ $request->bridge_bank_routing_number }}</p>
+                            @endif
+                            @if($request->bank_name)
+                            <p><strong>Bank Name:</strong> {{ $request->bank_name }}</p>
+                            @endif
+                            @if(config('services.bridge.onboarding_enabled') && $request->status === 'pending')
+                            <p><strong>Customer Onboarding Link:</strong>
+                                <a href="{{ \Illuminate\Support\Facades\URL::temporarySignedRoute('bridge.onboarding.start', now()->addDays(7), ['accountRequest' => $request->id]) }}" target="_blank" class="btn btn-sm btn-outline-info">
+                                    Open Bridge ToS / KYC Link
+                                </a>
+                            </p>
+                            @endif
+                            @else
+                            <p><strong>Graph Person ID:</strong>
                                 <span class="badge badge-{{ $request->user->graph_person_id == '' ? 'warning' : 'info' }}">
                                     {{ ucfirst($request->user->graph_person_id ?? 'Pending Approval') }}
                                 </span>
                             </p>
+                            @endif
 
                         
                             <hr>
