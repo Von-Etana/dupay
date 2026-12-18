@@ -68,10 +68,10 @@
                                                 <td>{{ $req->created_at->format('d M, Y') }}</td>
                                                 <td>
                                                     @can('view_foreign_account_requests_details')
-                                                    <a href="{{ route('admin.foreign-accounts.show', $req->id) }}" class="btn btn-info btn-sm">View</a>
+                                                    <a href="{{ rtrim(request()->url(), '/') . '/' . $req->id }}" class="btn btn-info btn-sm">View</a>
                                                     @endcan
                                                     @can('edit_foreign_account_requests')
-                                                    <a href="{{ route('admin.foreign-accounts.edit', $req->id) }}" class="btn btn-warning btn-sm">Edit</a>
+                                                    <a href="{{ rtrim(request()->url(), '/') . '/' . $req->id . '/edit' }}" class="btn btn-warning btn-sm">Edit</a>
                                                     @endcan
                                                     @can('delete_foreign_account_requests')
                                                     <form action="{{ route('admin.foreign-accounts.destroy', $req->id) }}" method="POST" style="display:inline;">

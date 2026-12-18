@@ -36,7 +36,7 @@
 					        <br><br>
     						<h2>Request #{{ $request->id }}</h2>
     
-                            <p><strong>User:</strong> {{ $request->user->profile->first_name . ' ' . $request->user->profile->last_name ?? 'N/A' }}</p>
+                            <p><strong>User:</strong> {{ trim(($request->user->profile->first_name ?? '').' '.($request->user->profile->last_name ?? '')) ?: 'N/A' }}</p>
 
                             @php($requestCurrency = \App\Services\BridgeClient::normalizeCurrency((string) $request->currency))
                             <p><strong>Requested account:</strong> <span class="badge badge-{{ $requestCurrency === 'USD' ? 'primary' : ($requestCurrency === 'EUR' ? 'info' : 'secondary') }}">{{ $requestCurrency === 'USD' ? 'US Dollar (USD)' : ($requestCurrency === 'EUR' ? 'Euro (EUR)' : ($requestCurrency === 'GBP' ? 'British Pound (GBP)' : $requestCurrency)) }}</span></p>
@@ -177,7 +177,7 @@
                             @endif
                             @else
                             <p><strong>Graph Person ID:</strong>
-                                <span class="badge badge-{{ $request->user->graph_person_id == '' ? 'warning' : 'info' }}">
+                                <span class="badge badge-{{ empty($request->user->graph_person_id) ? 'warning' : 'info' }}">
                                     {{ ucfirst($request->user->graph_person_id ?? 'Pending Approval') }}
                                 </span>
                             </p>
