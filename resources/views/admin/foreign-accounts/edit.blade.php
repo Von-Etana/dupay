@@ -35,6 +35,12 @@
 					    <div class="container">
 					        <br><br>
                             <h2>Edit Foreign Account Request</h2>
+                            @if(config('services.bridge.enabled') && \App\Services\BridgeClient::isSupportedCurrency((string) $requestData->currency))
+                            <p>Save changes here, then review and submit the updated identity details to Bridge.</p>
+                            @can('submit_bridge_kyc')
+                            <p><a class="btn btn-info" href="{{ route('admin.foreign-accounts.bridge.kyc.review', $requestData->id) }}">Review and Submit Bridge KYC</a></p>
+                            @endcan
+                            @endif
                         
                             <form action="{{ route('admin.foreign-accounts.update', $requestData->id) }}" method="POST" enctype="multipart/form-data">
                                 @csrf 

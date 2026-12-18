@@ -25,7 +25,7 @@ class BridgeKycController extends Controller
     public function submit(Request $request, $id, BridgeClient $bridge, BridgeKycPayload $builder)
     {
         $accountRequest = ForeignAccountRequest::with('user.profile')->findOrFail($id);
-        abort_unless($accountRequest->status === 'pending' && BridgeClient::isSupportedCurrency($accountRequest->currency), 409);
+        abort_unless(in_array($accountRequest->status, ['pending', 'approved'], true) && BridgeClient::isSupportedCurrency($accountRequest->currency), 409);
         $data = Validator::make($request->all(), [
             'document_type' => ['required', Rule::in(['passport', 'national_id', 'drivers_license'])],
             'document_number' => 'required|string|min:4|max:100',
@@ -57,9 +57,6 @@ class BridgeKycController extends Controller
             $customer = $accountRequest->bridge_customer_id ? $bridge->customer($accountRequest->bridge_customer_id) : null;
             if (($customer['status'] ?? null) === 'rejected' && empty($data['correction_reason'])) {
                 return back()->withErrors(['correction_reason' => 'Describe the corrected information before resubmitting a rejected customer.']);
-            }
-            if (($customer['status'] ?? null) === 'active') {
-                return back()->withErrors(['kyc' => 'Bridge has already approved this customer.']);
             }
             if (($customer['status'] ?? null) !== 'rejected' && DB::table('bridge_kyc_audits')
                 ->where('foreign_account_request_id', $id)->where('status', 'submitted')
