@@ -62,7 +62,9 @@
                                             <tr>
                                                 <td>{{ $req->id }}</td>
                                                 <td>{{ trim(($req->user->profile->first_name ?? '').' '.($req->user->profile->last_name ?? '')) ?: ($req->user->email ?? 'Unknown user') }}</td>
-                                                @php($requestCurrency = strtoupper($req->currency) === 'GPB' ? 'GBP' : strtoupper($req->currency))
+                                                @php
+                                                    $requestCurrency = strtoupper($req->currency) === 'GPB' ? 'GBP' : strtoupper($req->currency);
+                                                @endphp
                                                 <td><span class="badge badge-{{ $requestCurrency === 'USD' ? 'primary' : ($requestCurrency === 'EUR' ? 'info' : 'secondary') }}">{{ $requestCurrency === 'USD' ? 'US Dollar (USD)' : ($requestCurrency === 'EUR' ? 'Euro (EUR)' : ($requestCurrency === 'GBP' ? 'British Pound (GBP)' : $requestCurrency)) }}</span></td>
                                                 <td>{{ $req->status ?? 'pending' }}</td>
                                                 <td>{{ $req->created_at->format('d M, Y') }}</td>
