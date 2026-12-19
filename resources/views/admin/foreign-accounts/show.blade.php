@@ -172,7 +172,7 @@
                             @endif
                             @if(config('services.bridge.onboarding_enabled') && $request->status === 'pending')
                             <p><strong>Customer Onboarding Link:</strong>
-                                <a href="{{ \Illuminate\Support\Facades\URL::temporarySignedRoute('bridge.onboarding.start', now()->addDays(7), ['accountRequest' => $request->id]) }}" target="_blank" class="btn btn-sm btn-outline-info">
+                                <a href="{{ \Illuminate\Support\Facades\URL::temporarySignedRoute('bridge.onboarding.start', now()->addDays(7), ['accountRequest' => $request->id], false) }}" target="_blank" class="btn btn-sm btn-outline-info">
                                     Open Bridge ToS / KYC Link
                                 </a>
                             </p>

@@ -13,7 +13,7 @@ class BridgeOnboardingController extends Controller
     {
         abort_unless(config('services.bridge.onboarding_enabled'), 404);
         $currency = BridgeClient::normalizeCurrency((string) $accountRequest->currency);
-        abort_unless($request->hasValidSignature() && BridgeClient::isSupportedCurrency($currency), 403);
+        abort_unless($request->hasValidSignature(false) && BridgeClient::isSupportedCurrency($currency), 403);
         abort_unless($accountRequest->status === 'pending', 409);
 
         $endorsement = BridgeClient::requiredEndorsement($currency);
