@@ -352,6 +352,9 @@ class ForeignAccountRequestController extends Controller
                 'currency' => $currency,
                 'error' => $error->getMessage(),
             ]);
+            if ((int) $error->getCode() === 404 && str_starts_with($error->getMessage(), 'Bridge customer lookup failed')) {
+                return $this->errorRedirect('Bridge cannot find this customer ID. Check the Bridge account and environment before creating an account.');
+            }
             return $this->errorRedirect('Bridge account issuance could not be confirmed. Please retry later.');
         }
     }

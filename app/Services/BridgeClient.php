@@ -62,7 +62,7 @@ class BridgeClient
     {
         $response = $this->request()->get('/customers/' . rawurlencode($id));
         if (!$response->successful()) {
-            throw new RuntimeException('Bridge customer lookup failed (HTTP ' . $response->status() . ').');
+            throw new RuntimeException('Bridge customer lookup failed (HTTP ' . $response->status() . ').', $response->status());
         }
 
         return $response->json();
