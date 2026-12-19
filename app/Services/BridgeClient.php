@@ -7,6 +7,11 @@ use RuntimeException;
 
 class BridgeClient
 {
+    public static function customerIdempotencyKey($requestId, string $agreementId): string
+    {
+        return 'bridge-customer-' . $requestId . '-' . substr(hash('sha256', $agreementId), 0, 24);
+    }
+
     private function request()
     {
         $key = config('services.bridge.api_key');

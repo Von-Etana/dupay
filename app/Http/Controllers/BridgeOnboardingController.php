@@ -68,7 +68,7 @@ class BridgeOnboardingController extends Controller
                 'last_name' => $user->profile->last_name,
                 'email' => $user->email,
                 'signed_agreement_id' => $accountRequest->bridge_agreement_id,
-            ], 'bridge-customer-' . $accountRequest->id);
+            ], BridgeClient::customerIdempotencyKey($accountRequest->id, $accountRequest->bridge_agreement_id));
             $accountRequest->update([
                 'bridge_customer_id' => $customer['id'],
                 'bridge_customer_status' => $customer['status'] ?? 'not_started',

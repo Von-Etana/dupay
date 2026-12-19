@@ -70,7 +70,7 @@ class BridgeKycController extends Controller
                 $result = $bridge->updateCustomer($accountRequest->bridge_customer_id, $payload);
             } else {
                 $payload['signed_agreement_id'] = $accountRequest->bridge_agreement_id;
-                $result = $bridge->createCustomer($payload, 'bridge-customer-' . $accountRequest->id);
+                $result = $bridge->createCustomer($payload, BridgeClient::customerIdempotencyKey($accountRequest->id, $accountRequest->bridge_agreement_id));
             }
             $accountRequest->update([
                 'bridge_customer_id' => $result['id'],
