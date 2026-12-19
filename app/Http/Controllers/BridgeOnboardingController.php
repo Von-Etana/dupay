@@ -58,9 +58,7 @@ class BridgeOnboardingController extends Controller
         abort_unless($accountRequest->status === 'pending' && BridgeClient::isSupportedCurrency($currency), 409);
 
         if (!$accountRequest->bridge_customer_id) {
-            if (!$accountRequest->bridge_agreement_id) {
-                $accountRequest->update(['bridge_agreement_id' => $agreementId]);
-            }
+            $accountRequest->update(['bridge_agreement_id' => $agreementId]);
             $user = $accountRequest->user;
             $customer = $bridge->createCustomer([
                 'type' => 'individual',
